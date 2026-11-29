@@ -3,75 +3,231 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Receipt Scanner</title>
-  <style>
-    body { font-family: Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 16px; }
-    button { padding: 10px 16px; font-size: 16px; cursor: pointer; margin: 8px 8px 8px 0; }
-    textarea { width: 100%; height: 250px; font-size: 14px; box-sizing: border-box; }
-    #status { color: #555; margin: 8px 0; }
-  </style>
+  <title>Receipt to CSV</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Receipt Scanner</h1>
+  <h1>Receipt to CSV</h1>
 
-  <!-- Hidden file input. The button below opens it. -->
-  <input type="file" id="photoInput" accept="image/*" hidden>
-  <button id="chooseBtn">Choose Receipt Photo</button>
+  <!-- Three ways to add a photo: the button, drag and drop, or Ctrl+V -->
+  <div id="dropZone" class="drop-zone">
+    <!-- Hidden file input. The big button opens it. -->
+    <input type="file" id="photoInput" accept="image/*" hidden>
+    <button id="chooseBtn">Choose Receipt Photo</button>
+    <p class="hint">or drag a photo here, or press Ctrl+V to paste one</p>
+  </div>
 
   <p id="status">No photo chosen yet.</p>
 
-  <textarea id="textBox" placeholder="The text from your receipt will show here."></textarea>
+  <h2>Text from your receipt</h2>
+  <textarea id="textBox" placeholder="The text from your receipt will show here. You can fix it by typing."></textarea>
 
-  <br>
+  <h2>Table preview</h2>
+  <div id="tableWrap" class="table-wrap">
+    <table id="previewTable">
+      <thead>
+        <tr><th>Item</th><th>Price</th></tr>
+      </thead>
+      <tbody id="previewBody"></tbody>
+    </table>
+    <p id="emptyNote" class="empty-note">Your table will show here.</p>
+  </div>
+
   <button id="saveBtn">Save as CSV</button>
 
-  <!-- Free tool that reads text from pictures (works in the browser) -->
+  <!-- Free tool that reads words from pictures -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script>
     const photoInput = document.getElementById("photoInput");
     const chooseBtn = document.getElementById("chooseBtn");
     const saveBtn = document.getElementById("saveBtn");
     const textBox = document.getElementById("textBox");
-    const status = document.getElementById("status");
+    const statusText = document.getElementById("status");
+    const previewBody = document.getElementById("previewBody");
+    const emptyNote = document.getElementById("emptyNote");
+    const previewTable = document.getElementById("previewTable");
+    const dropZone = document.getElementById("dropZone");
 
-    // Open the file picker when the button is clicked
-    chooseBtn.addEventListener("click", () => photoInput.click());
+    // --- Price finding ---------------------------------------------------
+    // Money signs we accept: $ € £ ¥ ₱ ₩ ₹ and codes like USD, PHP, EUR, GBP, JPY
+    const SIGN = "(?:[$€£¥₱₩₹]|USD|PHP|EUR|GBP|JPY|CNY|KRW|INR|SGD|AUD|CAD)";
+    const NUM = "\\d[\\d.,]*";
 
-    // When a photo is chosen, read the text from it
-    photoInput.addEventListener("change", async () => {
-      const file = photoInput.files[0];
+    // A price at the END of a line. Three shapes:
+    //   1) sign first:   $5.00   ₱120   ¥1,200   PHP 45.50
+    //   2) sign last:    5.00€   1200 yen sign   12.50 USD
+    //   3) no sign, but must have cents:  3.50
+    const PRICE_AT_END = new RegExp(
+      "^(.*?)[\\s.:]*(" +
+        "-?" + SIGN + "\\s?-?" + NUM + "|" +
+        "-?" + NUM + "\\s?" + SIGN + "|" +
+        "-?\\d+[.,]\\d{1,2}" +
+      ")\\s*$",
+      "i"
+    );
+
+    // Turn one line of text into { item, price }
+    function splitLine(line) {
+      const text = line.trim();
+      const match = text.match(PRICE_AT_END);
+      if (match && match[1].trim() !== "") {
+        // Remove trailing dashes, dots, or colons left between the item and price
+        const item = match[1].replace(/[\s.:\-]+$/, "");
+        return { item: item, price: match[2].trim() };
+      }
+      if (match && match[1].trim() === "") {
+        // The whole line is only a price
+        return { item: "", price: match[2].trim() };
+      }
+      return { item: text, price: "" };
+    }
+
+    // Turn all the text into a list of rows
+    function getRows() {
+      return textBox.value
+        .split(/\r?\n/)
+        .filter(line => line.trim() !== "")
+        .map(splitLine);
+    }
+
+    // --- Table preview ---------------------------------------------------
+    function updatePreview() {
+      const rows = getRows();
+      previewBody.innerHTML = "";
+
+      rows.forEach(row => {
+        const tr = document.createElement("tr");
+        const tdItem = document.createElement("td");
+        const tdPrice = document.createElement("td");
+        tdItem.textContent = row.item;
+        tdPrice.textContent = row.price;
+        tdPrice.className = "price";
+        tr.appendChild(tdItem);
+        tr.appendChild(tdPrice);
+        previewBody.appendChild(tr);
+      });
+
+      const hasRows = rows.length > 0;
+      previewTable.hidden = !hasRows;
+      emptyNote.hidden = hasRows;
+    }
+
+    // Update the table whenever the text changes
+    textBox.addEventListener("input", updatePreview);
+    updatePreview();
+
+    // --- Read a photo (the same steps for all three ways) ----------------
+    async function readPhoto(file) {
       if (!file) return;
 
-      status.textContent = "Reading the photo... please wait.";
+      if (!file.type.startsWith("image/")) {
+        statusText.textContent = "That is not a picture. Please use a photo (JPG, PNG, and so on).";
+        return;
+      }
+
+      if (typeof Tesseract === "undefined") {
+        statusText.textContent = "The reading tool did not load. Check your internet and refresh the page.";
+        return;
+      }
+
+      statusText.textContent = "Starting... please wait.";
       textBox.value = "";
+      updatePreview();
 
       try {
-        const result = await Tesseract.recognize(file, "eng");
+        const result = await Tesseract.recognize(file, "eng", {
+          logger: (info) => {
+            if (info.status === "recognizing text") {
+              statusText.textContent = "Reading the photo... " + Math.round(info.progress * 100) + "%";
+            }
+          }
+        });
         textBox.value = result.data.text;
-        status.textContent = "Done! You can fix the text if needed.";
+        updatePreview();
+        statusText.textContent = "Done! Check the table, and fix the text if needed.";
       } catch (error) {
-        status.textContent = "Sorry, could not read the photo. Try a clearer one.";
+        statusText.textContent = "Sorry, could not read the photo. Try a clearer one.";
       }
+    }
+
+    // Way 1: choose a photo with the button
+    chooseBtn.addEventListener("click", () => photoInput.click());
+    photoInput.addEventListener("change", () => {
+      readPhoto(photoInput.files[0]);
+      photoInput.value = ""; // so you can pick the same photo again
     });
 
-    // Save the text as a CSV file (one line of text = one row)
+    // Way 2: drag and drop a photo onto the page
+    let dragDepth = 0;
+    window.addEventListener("dragenter", (event) => {
+      event.preventDefault();
+      dragDepth++;
+      dropZone.classList.add("active");
+    });
+    window.addEventListener("dragover", (event) => {
+      event.preventDefault(); // needed, or the browser will not allow a drop
+    });
+    window.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropZone.classList.remove("active");
+    });
+    window.addEventListener("drop", (event) => {
+      event.preventDefault(); // stops the browser from opening the photo
+      dragDepth = 0;
+      dropZone.classList.remove("active");
+      const files = event.dataTransfer && event.dataTransfer.files;
+      if (files && files.length > 0) readPhoto(files[0]);
+    });
+
+    // Way 3: paste a photo with Ctrl+V (Cmd+V on a Mac)
+    document.addEventListener("paste", (event) => {
+      const items = (event.clipboardData && event.clipboardData.items) || [];
+      for (const item of items) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          event.preventDefault();
+          readPhoto(item.getAsFile());
+          return;
+        }
+      }
+      // If it is only text, do nothing, so normal pasting into the box still works
+    });
+
+    // --- Save as CSV -----------------------------------------------------
+    // Put every value in quotes, and double any quote marks inside it.
+    // If a value starts with = + - @ , Excel may treat it as a formula,
+    // so we put a ' in front to keep it as plain text.
+    function csvCell(value, isItem) {
+      let text = String(value);
+      if (isItem && /^[=+\-@]/.test(text)) {
+        text = "'" + text;
+      }
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+
     saveBtn.addEventListener("click", () => {
-      const lines = textBox.value.split("\n").filter(line => line.trim() !== "");
-      if (lines.length === 0) {
+      const rows = getRows();
+      if (rows.length === 0) {
         alert("There is no text to save yet.");
         return;
       }
 
-      // Wrap each line in quotes so commas inside it do not break the CSV
-      const csv = lines
-        .map(line => '"' + line.replace(/"/g, '""') + '"')
-        .join("\n");
+      const lines = [csvCell("Item", false) + "," + csvCell("Price", false)];
+      rows.forEach(row => {
+        lines.push(csvCell(row.item, true) + "," + csvCell(row.price, false));
+      });
+
+      // ﻿ at the start tells Excel the file is UTF-8,
+      // so signs like € £ ¥ ₱ show correctly.
+      // \r\n is the line break Excel likes best.
+      const csv = "﻿" + lines.join("\r\n") + "\r\n";
 
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = "receipt.csv";
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
       URL.revokeObjectURL(link.href);
     });
   </script>
