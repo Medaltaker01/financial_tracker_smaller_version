@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Receipt Scanner</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 16px; }
+    button { padding: 10px 16px; font-size: 16px; cursor: pointer; margin: 8px 8px 8px 0; }
+    textarea { width: 100%; height: 250px; font-size: 14px; box-sizing: border-box; }
+    #status { color: #555; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <h1>Receipt Scanner</h1>
+
+  <!-- Hidden file input. The button below opens it. -->
+  <input type="file" id="photoInput" accept="image/*" hidden>
+  <button id="chooseBtn">Choose Receipt Photo</button>
+
+  <p id="status">No photo chosen yet.</p>
+
+  <textarea id="textBox" placeholder="The text from your receipt will show here."></textarea>
+
+  <br>
+  <button id="saveBtn">Save as CSV</button>
+
+  <!-- Free tool that reads text from pictures (works in the browser) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    const photoInput = document.getElementById("photoInput");
+    const chooseBtn = document.getElementById("chooseBtn");
+    const saveBtn = document.getElementById("saveBtn");
+    const textBox = document.getElementById("textBox");
+    const status = document.getElementById("status");
+
+    // Open the file picker when the button is clicked
+    chooseBtn.addEventListener("click", () => photoInput.click());
+
+    // When a photo is chosen, read the text from it
+    photoInput.addEventListener("change", async () => {
+      const file = photoInput.files[0];
+      if (!file) return;
+
+      status.textContent = "Reading the photo... please wait.";
+      textBox.value = "";
+
+      try {
+        const result = await Tesseract.recognize(file, "eng");
+        textBox.value = result.data.text;
+        status.textContent = "Done! You can fix the text if needed.";
+      } catch (error) {
+        status.textContent = "Sorry, could not read the photo. Try a clearer one.";
+      }
+    });
+
+    // Save the text as a CSV file (one line of text = one row)
+    saveBtn.addEventListener("click", () => {
+      const lines = textBox.value.split("\n").filter(line => line.trim() !== "");
+      if (lines.length === 0) {
+        alert("There is no text to save yet.");
+        return;
+      }
+
+      // Wrap each line in quotes so commas inside it do not break the CSV
+      const csv = lines
+        .map(line => '"' + line.replace(/"/g, '""') + '"')
+        .join("\n");
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "receipt.csv";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+  </script>
+</body>
+</html>
