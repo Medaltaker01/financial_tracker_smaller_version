@@ -151,6 +151,9 @@
       return { name: name, quantity: quantity };
     }
 
+    // Words that mean "tax" on receipts from different countries
+    const TAX_WORDS = /\b(tax|vat|gst|hst|pst|tva|iva|igv|mwst|ust|sales\s*tax)\b/i;
+
     // --- Lines we do not treat as items ----------------------------------
     const SKIP_LINE = /\b(change|cash|card|visa|master\s*card|mastercard|debit|credit|tender(?:ed)?|payment|tip|rounding|points|tel|phone|fax|cashier|invoice|receipt)\b/i;
 
@@ -178,7 +181,7 @@
 
         if (/sub\s*-?\s*total/i.test(line)) return;
         if (/total\s*(saving|discount|qty|quantity|items?)/i.test(line)) return;
-        if (/(total\s*(tax|vat|gst|hst))|((tax|vat|gst|hst)\s*total)/i.test(line)) {
+        if (TAX_WORDS.test(line) && /total/i.test(line) && !/grand\s*total/i.test(line)) {
           if (!tax) tax = price;
           return;
         }
@@ -190,7 +193,7 @@
           total = price;
           return;
         }
-        if (/\b(tax|vat|gst|hst)\b/i.test(line)) {
+        if (TAX_WORDS.test(line)) {
           if (!tax) tax = price;
           return;
         }
