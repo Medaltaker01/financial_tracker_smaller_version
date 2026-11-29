@@ -87,7 +87,8 @@
         "-?" + SIGN + "\\s?-?" + NUM + "|" +
         "-?" + NUM + "\\s?" + SIGN + "|" +
         "-?\\d+[.,]\\d{1,2}" +
-      ")\\s*$",
+      // Many receipts put one tax letter after the price, like "2.88 N" or "3.84 .N"
+      ")(?:\\s*\\.?\\s*[A-Za-z0])?\\s*$",
       "i"
     );
 
@@ -118,11 +119,43 @@
     // The store name is usually the first line with real words in it.
     const SKIP_STORE = /^(receipt|sales receipt|official receipt|invoice|tax invoice|welcome|customer copy|thank you.*)$/i;
 
+    // Lines near the top that are not the store name: slogans, phone numbers,
+    // manager names, street addresses, and so on.
+    const NOT_STORE = /(save money|live better|\bmanager\b|\bmgr\b|\bcashier\b|\btel\b|\bphone\b|\bwww\b|\.com\b|\bst#|\bstore\s*#|\bTC#)/i;
+
+    // Store logos are pictures, so the reader often garbles them.
+    // For a few well-known stores we fix the name (it also catches "almart" and so on).
+    const KNOWN_STORES = [
+      [/\bw?al-?mart\b/i, "Walmart"],
+      [/\btarget\b/i, "Target"],
+      [/\bcostco\b/i, "Costco"],
+      [/\bwalgreens\b/i, "Walgreens"],
+      [/\bkroger\b/i, "Kroger"],
+      [/\bcvs\b/i, "CVS"],
+      [/\baldi\b/i, "Aldi"],
+      [/\bikea\b/i, "IKEA"],
+      [/\bstarbucks\b/i, "Starbucks"],
+      [/\bmcdonald'?s\b/i, "McDonald's"],
+      [/\b7-?eleven\b/i, "7-Eleven"]
+    ];
+
     function findStore(lines, date) {
-      for (let i = 0; i < lines.length; i++) {
+      // First, look for a well-known store in the top lines
+      const top = Math.min(lines.length, 8);
+      for (let i = 0; i < top; i++) {
+        for (const [pattern, name] of KNOWN_STORES) {
+          if (pattern.test(lines[i])) return { name: name, index: i };
+        }
+      }
+
+      // Otherwise, use the first line that looks like a name
+      for (let i = 0; i < Math.min(lines.length, 10); i++) {
         const text = lines[i];
-        if (!/[A-Za-z]{2,}/.test(text)) continue;
-        if (SKIP_STORE.test(text)) continue;
+        if (!/[A-Za-z]{3,}/.test(text)) continue;   // needs a real word
+        if (/^\d/.test(text)) continue;             // starts with a number: street address
+        if (/\b\d{5}\b/.test(text)) continue;       // has a zip code
+        if (/\(\d{3}\)|\d{3}[-.\s]\d{4}/.test(text)) continue; // phone number
+        if (SKIP_STORE.test(text) || NOT_STORE.test(text)) continue;
         if (date && text.includes(date)) continue;
         const name = text.replace(/[*#=_~\-]{2,}/g, "").trim();
         return { name: name, index: i };
@@ -141,7 +174,8 @@
         name = m[1]; quantity = m[2];
       } else if ((m = name.match(/^(\d{1,3})\s*[xX×]\s*(.+)$/))) {
         quantity = m[1]; name = m[2];
-      } else if ((m = name.match(/^(\d{1,3})\s+([A-Za-z].*)$/))) {
+      } else if ((m = name.match(/^(\d{1,3})\s+(?!(?:CT|PK|PC|PCS|OZ|LB|LBS|KG|ML|GAL|PACK|COUNT)\b)([A-Za-z].*)$/i))) {
+        // (A number before a size word, like "12 CT", is a pack size, not a quantity)
         quantity = m[1]; name = m[2];
       } else if ((m = name.match(/^(.+?)\s*[xX×]\s*(\d{1,3})$/))) {
         name = m[1]; quantity = m[2];
@@ -176,8 +210,13 @@
         const match = line.match(PRICE_AT_END);
         if (!match) return;
 
-        const label = match[1].replace(/[\s.:\-]+$/, "");
+        let label = match[1].replace(/[\s.:\-]+$/, "");
         const price = match[2].trim();
+
+        // Remove the long product code (and the small letter after it), like "007874237003 F"
+        if (/\b\d{6,}\b/.test(label)) {
+          label = label.replace(/\b\d{6,}\b(\s+[A-Za-z0]\b)?/g, "").replace(/\s{2,}/g, " ").replace(/[\s.:\-]+$/, "").trim();
+        }
 
         if (/sub\s*-?\s*total/i.test(line)) return;
         if (/total\s*(saving|discount|qty|quantity|items?)/i.test(line)) return;
@@ -354,6 +393,57 @@
       }
     });
 
+    // --- Get the photo ready for reading ---------------------------------
+    // Small photos are enlarged, then turned gray with more contrast.
+    // This makes the words much easier for Tesseract to read.
+    async function preparePhoto(file) {
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(file);
+      } catch (error) {
+        return file; // if we cannot prepare it, use the photo as it is
+      }
+
+      // Aim for about 1600 pixels wide: enlarge small photos (up to 4 times),
+      // and shrink very large ones so reading does not take forever.
+      let scale = 1600 / bitmap.width;
+      scale = Math.max(1, Math.min(4, scale));
+      if (bitmap.width > 2400) scale = 2400 / bitmap.width;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingQuality = "high";
+      ctx.fillStyle = "#ffffff"; // so see-through pictures do not turn black
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      // Gray, then stretch the contrast from the darkest to the lightest spots
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const px = img.data;
+      const histogram = new Array(256).fill(0);
+      for (let i = 0; i < px.length; i += 4) {
+        const gray = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+        px[i] = px[i + 1] = px[i + 2] = gray;
+        histogram[gray]++;
+      }
+      const total = px.length / 4;
+      let low = 0, high = 255, seen = 0;
+      for (let v = 0; v < 256; v++) { seen += histogram[v]; if (seen >= total * 0.01) { low = v; break; } }
+      seen = 0;
+      for (let v = 255; v >= 0; v--) { seen += histogram[v]; if (seen >= total * 0.01) { high = v; break; } }
+      if (high - low > 30) {
+        const range = high - low;
+        for (let i = 0; i < px.length; i += 4) {
+          const stretched = Math.max(0, Math.min(255, Math.round((px[i] - low) * 255 / range)));
+          px[i] = px[i + 1] = px[i + 2] = stretched;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return canvas;
+    }
+
     // --- Read a photo (the same steps for all three ways) ----------------
     async function readPhoto(file) {
       if (!file) return;
@@ -372,19 +462,31 @@
       textBox.value = "";
       updatePreview();
 
+      let worker = null;
       try {
-        const result = await Tesseract.recognize(file, "eng", {
+        statusText.textContent = "Getting the photo ready...";
+        const picture = await preparePhoto(file);
+
+        worker = await Tesseract.createWorker("eng", 1, {
           logger: (info) => {
             if (info.status === "recognizing text") {
               statusText.textContent = "Reading the photo... " + Math.round(info.progress * 100) + "%";
             }
           }
         });
+        // Mode 6 treats the receipt as one block of lines, which suits receipts
+        await worker.setParameters({ tessedit_pageseg_mode: "6" });
+
+        const result = await worker.recognize(picture);
         textBox.value = result.data.text;
         updatePreview();
         statusText.textContent = "Done! Check the table, fix the text if needed, then press Add to My List.";
       } catch (error) {
         statusText.textContent = "Sorry, could not read the photo. Try a clearer one.";
+      } finally {
+        if (worker) {
+          try { await worker.terminate(); } catch (error) { /* ignore */ }
+        }
       }
     }
 
