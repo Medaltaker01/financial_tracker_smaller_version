@@ -12,8 +12,15 @@
   --blue-soft: #eaf1ff;
   --green: #3fae8c;
   --green-dark: #339877;
+  --red-soft: #fdecee;
+  --red-text: #b4414f;
+  --red-line: #f3c9cf;
+  --gray-soft: #eef1f7;
+  --gray-dark: #dfe4ef;
   --head: #eef2fb;
   --row-alt: #f8faff;
+  --warn-bg: #fff6e0;
+  --warn-text: #8a6200;
 }
 
 * {
@@ -33,7 +40,7 @@ body {
 
 /* One soft card holds everything */
 .page {
-  max-width: 680px;
+  max-width: 900px;
   margin: 0 auto;
   padding: 36px 28px 40px;
   background: var(--card);
@@ -49,18 +56,27 @@ h1 {
 }
 
 .subtitle {
-  margin: 0 0 28px;
+  margin: 0 auto 28px;
+  max-width: 600px;
   color: var(--muted);
 }
 
 h2 {
-  margin: 32px 0 10px;
+  margin: 36px 0 10px;
   font-size: 1.2rem;
+}
+
+.count {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 /* The area for choosing, dropping, or pasting a photo */
 .drop-zone {
+  max-width: 640px;
   min-height: 200px;
+  margin: 0 auto;
   padding: 32px 16px;
   background: var(--blue-soft);
   border: 3px dashed #a9c3f5;
@@ -115,8 +131,14 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+button:disabled {
+  background: #c9d3e6;
+  color: #ffffff;
+  cursor: not-allowed;
+}
+
 #saveBtn {
-  margin-top: 28px;
+  margin-top: 24px;
   background: var(--green);
 }
 
@@ -126,6 +148,35 @@ button:focus-visible {
 
 #saveBtn:focus-visible {
   outline-color: #b4e3d3;
+}
+
+/* Clear list: calm gray, not alarming until you point at it */
+button.secondary {
+  color: var(--text);
+  background: var(--gray-soft);
+}
+
+button.secondary:hover {
+  color: var(--red-text);
+  background: var(--red-soft);
+}
+
+/* Small Delete button inside each row */
+button.row-delete {
+  display: inline-block;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 0.9rem;
+  color: var(--red-text);
+  background: var(--red-soft);
+  border: 1px solid var(--red-line);
+  border-radius: 10px;
+}
+
+button.row-delete:hover {
+  background: #f9d9dd;
 }
 
 /* The text box */
@@ -150,10 +201,10 @@ textarea:focus {
   border-color: var(--blue);
 }
 
-/* The table preview */
+/* Tables. They scroll sideways on small screens. */
 .table-wrap {
-  max-height: 340px;
-  overflow-y: auto;
+  max-height: 380px;
+  overflow: auto;
   background: #ffffff;
   border: 2px solid var(--line);
   border-radius: 14px;
@@ -162,12 +213,12 @@ textarea:focus {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 1rem;
+  font-size: 0.95rem;
 }
 
 th,
 td {
-  padding: 11px 16px;
+  padding: 10px 14px;
   text-align: left;
   border-bottom: 1px solid var(--line);
 }
@@ -177,6 +228,7 @@ th {
   top: 0;
   background: var(--head);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 tbody tr:nth-child(even) td {
@@ -187,8 +239,8 @@ tbody tr:last-child td {
   border-bottom: none;
 }
 
-td.price,
-th:last-child {
+th.num,
+td.num {
   text-align: right;
   white-space: nowrap;
 }
@@ -197,6 +249,17 @@ th:last-child {
   margin: 0;
   padding: 26px 16px;
   color: var(--muted);
+}
+
+/* Warning if the browser cannot keep the list */
+.warning {
+  margin: 14px auto 0;
+  padding: 12px 16px;
+  max-width: 640px;
+  font-size: 0.95rem;
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-radius: 12px;
 }
 
 [hidden] {
@@ -210,7 +273,7 @@ th:last-child {
   }
 
   .page {
-    padding: 24px 16px 28px;
+    padding: 24px 14px 28px;
     border-radius: 20px;
   }
 
