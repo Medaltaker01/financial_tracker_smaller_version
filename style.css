@@ -1,122 +1,162 @@
-/* Receipt to CSV styles */
+/* Receipt to CSV styles
+   Soft colors, rounded corners, and no moving animations. */
+
+:root {
+  --bg: #f3f5fa;
+  --card: #ffffff;
+  --text: #1f2a3d;
+  --muted: #6b7690;
+  --line: #e3e8f2;
+  --blue: #5b8def;
+  --blue-dark: #4577dd;
+  --blue-soft: #eaf1ff;
+  --green: #3fae8c;
+  --green-dark: #339877;
+  --head: #eef2fb;
+  --row-alt: #f8faff;
+}
+
+* {
+  box-sizing: border-box;
+}
 
 body {
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  padding: 32px 16px 56px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   font-size: 18px;
   line-height: 1.6;
-  color: #222;
-  background: #f5f7fa;
-  margin: 0;
-  padding: 24px 16px 48px;
+  color: var(--text);
+  background: var(--bg);
   text-align: center;
 }
 
+/* One soft card holds everything */
+.page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 36px 28px 40px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 8px 30px rgba(31, 42, 61, 0.06);
+}
+
 h1 {
-  font-size: 2.2rem;
-  margin: 0 0 24px;
+  margin: 0 0 8px;
+  font-size: 2.1rem;
+  line-height: 1.2;
+}
+
+.subtitle {
+  margin: 0 0 28px;
+  color: var(--muted);
 }
 
 h2 {
-  font-size: 1.3rem;
-  margin: 32px 0 8px;
+  margin: 32px 0 10px;
+  font-size: 1.2rem;
 }
 
 /* The area for choosing, dropping, or pasting a photo */
 .drop-zone {
-  max-width: 600px;
-  margin: 0 auto;
-  padding: 24px 16px;
-  border: 3px dashed #cbd5e1;
-  border-radius: 16px;
-  background: #fff;
+  min-height: 200px;
+  padding: 32px 16px;
+  background: var(--blue-soft);
+  border: 3px dashed #a9c3f5;
+  border-radius: 20px;
 }
 
 .drop-zone.active {
-  border-color: #2563eb;
-  background: #e8effd;
+  background: #dce8ff;
+  border-color: var(--blue);
+}
+
+.drop-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
 }
 
 .hint {
-  margin: 8px 0 0;
-  color: #555;
+  margin: 6px 0 18px;
+  color: var(--muted);
 }
 
 #status {
-  color: #555;
-  margin: 16px 0;
   min-height: 1.6em;
+  margin: 18px 0 0;
+  color: var(--muted);
 }
 
 /* Big, easy-to-tap buttons */
 button {
   display: block;
   width: 100%;
-  max-width: 400px;
+  max-width: 380px;
   margin: 12px auto;
   padding: 18px 24px;
-  font-size: 1.2rem;
-  font-weight: bold;
-  color: #fff;
-  background: #2563eb;
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--blue);
   border: none;
-  border-radius: 12px;
+  border-radius: 14px;
   cursor: pointer;
 }
 
 button:hover {
-  background: #1d4ed8;
+  background: var(--blue-dark);
 }
 
-button:focus {
-  outline: 3px solid #93c5fd;
+button:focus-visible {
+  outline: 3px solid #b8cffa;
   outline-offset: 2px;
 }
 
-/* The Save button is green so it stands out */
 #saveBtn {
-  background: #16a34a;
-  margin-top: 24px;
+  margin-top: 28px;
+  background: var(--green);
 }
 
 #saveBtn:hover {
-  background: #15803d;
+  background: var(--green-dark);
+}
+
+#saveBtn:focus-visible {
+  outline-color: #b4e3d3;
 }
 
 /* The text box */
 textarea {
   display: block;
   width: 100%;
-  max-width: 600px;
-  height: 220px;
-  margin: 8px auto;
-  padding: 14px;
+  height: 200px;
+  padding: 14px 16px;
+  font-family: inherit;
   font-size: 1rem;
   line-height: 1.5;
   text-align: left;
-  color: #222;
-  background: #fff;
-  border: 2px solid #cbd5e1;
-  border-radius: 12px;
-  box-sizing: border-box;
+  color: var(--text);
+  background: #ffffff;
+  border: 2px solid var(--line);
+  border-radius: 14px;
   resize: vertical;
 }
 
 textarea:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: var(--blue);
 }
 
 /* The table preview */
 .table-wrap {
-  width: 100%;
-  max-width: 600px;
-  margin: 8px auto;
-  max-height: 360px;
+  max-height: 340px;
   overflow-y: auto;
-  background: #fff;
-  border: 2px solid #cbd5e1;
-  border-radius: 12px;
-  box-sizing: border-box;
+  background: #ffffff;
+  border: 2px solid var(--line);
+  border-radius: 14px;
 }
 
 table {
@@ -125,17 +165,26 @@ table {
   font-size: 1rem;
 }
 
-th, td {
-  padding: 10px 14px;
+th,
+td {
+  padding: 11px 16px;
   text-align: left;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--line);
 }
 
 th {
   position: sticky;
   top: 0;
-  background: #e8effd;
-  font-weight: bold;
+  background: var(--head);
+  font-weight: 700;
+}
+
+tbody tr:nth-child(even) td {
+  background: var(--row-alt);
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
 }
 
 td.price,
@@ -144,16 +193,28 @@ th:last-child {
   white-space: nowrap;
 }
 
-tbody tr:last-child td {
-  border-bottom: none;
-}
-
 .empty-note {
-  color: #777;
   margin: 0;
-  padding: 24px 14px;
+  padding: 26px 16px;
+  color: var(--muted);
 }
 
 [hidden] {
   display: none !important;
+}
+
+/* Small screens */
+@media (max-width: 480px) {
+  body {
+    padding: 16px 10px 40px;
+  }
+
+  .page {
+    padding: 24px 16px 28px;
+    border-radius: 20px;
+  }
+
+  h1 {
+    font-size: 1.7rem;
+  }
 }
