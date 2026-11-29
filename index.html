@@ -11,10 +11,11 @@
 
   <!-- Three ways to add a photo: the button, drag and drop, or Ctrl+V -->
   <div id="dropZone" class="drop-zone">
+    <p class="drop-title">Drop your receipt photo here</p>
+    <p class="hint">or press Ctrl+V to paste one, or use the button</p>
     <!-- Hidden file input. The big button opens it. -->
     <input type="file" id="photoInput" accept="image/*" hidden>
     <button id="chooseBtn">Choose Receipt Photo</button>
-    <p class="hint">or drag a photo here, or press Ctrl+V to paste one</p>
   </div>
 
   <p id="status">No photo chosen yet.</p>
@@ -157,22 +158,28 @@
       photoInput.value = ""; // so you can pick the same photo again
     });
 
-    // Way 2: drag and drop a photo onto the page
+    // Way 2: drag and drop a photo onto the drop area
+    // If a photo is dropped outside the area, the browser would open it
+    // and leave the page. So we stop that, and ask you to use the box.
+    window.addEventListener("dragover", (event) => event.preventDefault());
+    window.addEventListener("drop", (event) => {
+      event.preventDefault();
+      if (!dropZone.contains(event.target)) {
+        statusText.textContent = "Please drop the photo inside the dashed box.";
+      }
+    });
+
     let dragDepth = 0;
-    window.addEventListener("dragenter", (event) => {
+    dropZone.addEventListener("dragenter", (event) => {
       event.preventDefault();
       dragDepth++;
       dropZone.classList.add("active");
     });
-    window.addEventListener("dragover", (event) => {
-      event.preventDefault(); // needed, or the browser will not allow a drop
-    });
-    window.addEventListener("dragleave", () => {
+    dropZone.addEventListener("dragleave", () => {
       dragDepth = Math.max(0, dragDepth - 1);
       if (dragDepth === 0) dropZone.classList.remove("active");
     });
-    window.addEventListener("drop", (event) => {
-      event.preventDefault(); // stops the browser from opening the photo
+    dropZone.addEventListener("drop", (event) => {
       dragDepth = 0;
       dropZone.classList.remove("active");
       const files = event.dataTransfer && event.dataTransfer.files;
