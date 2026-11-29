@@ -2,583 +2,236 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Receipt to CSV</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="page">
-  <h1>Receipt to CSV</h1>
-  <p class="subtitle">Add a photo of your receipt. We find the store, date, items, tax, and total, and keep them in one list.</p>
+  <main>
+    <h1>Receipt to CSV</h1>
+    <p class="intro">Add a receipt photo. The page reads it and adds the rows to your list. Save the whole list as one CSV file.</p>
 
-  <!-- Three ways to add a photo: the button, drag and drop, or Ctrl+V -->
-  <div id="dropZone" class="drop-zone">
-    <p class="drop-title">Drop your receipt photo here</p>
-    <p class="hint">or press Ctrl+V to paste one, or use the button</p>
-    <!-- Hidden file input. The big button opens it. -->
-    <input type="file" id="photoInput" accept="image/*" hidden>
-    <button id="chooseBtn" type="button">Choose Receipt Photo</button>
-  </div>
+    <label id="drop" for="photo">
+      <strong>Drop a receipt photo here</strong><br>
+      or click to choose one, or press Ctrl+V to paste an image
+    </label>
+    <input type="file" id="photo" accept="image/*" hidden>
 
-  <p id="status">No photo chosen yet.</p>
+    <img id="preview" alt="Your receipt" hidden>
+    <p id="status">Waiting for a photo...</p>
 
-  <section>
-    <h2>Text from your receipt</h2>
-    <textarea id="textBox" placeholder="The text from your receipt will show here. You can fix it by typing."></textarea>
-  </section>
+    <section id="review" hidden>
+      <h2>Words from the receipt</h2>
+      <p class="hint">Fix any mistakes here, then add it to your list.</p>
+      <textarea id="result" rows="10"></textarea>
+      <button id="addBtn">Add to list</button>
+    </section>
 
-  <section>
-    <h2>Preview of this receipt</h2>
+    <h2>Your list</h2>
     <div class="table-wrap">
-      <table id="previewTable" hidden>
+      <table id="table">
         <thead>
           <tr>
-            <th>Store</th><th>Date</th><th>Item</th>
-            <th class="num">Quantity</th><th class="num">Price</th>
-            <th class="num">Tax</th><th class="num">Total</th>
+            <th>Store</th><th>Date</th><th>Item</th><th>Qty</th>
+            <th>Price</th><th>Tax</th><th>Total</th><th></th>
           </tr>
         </thead>
-        <tbody id="previewBody"></tbody>
+        <tbody></tbody>
       </table>
-      <p id="previewEmpty" class="empty-note">The table for this receipt will show here.</p>
     </div>
-    <button id="addBtn" type="button" disabled>Add to My List</button>
-  </section>
+    <p id="empty">Your list is empty.</p>
 
-  <section>
-    <h2>My list <span id="countText" class="count"></span></h2>
-    <div class="table-wrap">
-      <table id="listTable" hidden>
-        <thead>
-          <tr>
-            <th>Store</th><th>Date</th><th>Item</th>
-            <th class="num">Quantity</th><th class="num">Price</th>
-            <th class="num">Tax</th><th class="num">Total</th>
-            <th>Delete</th>
-          </tr>
-        </thead>
-        <tbody id="listBody"></tbody>
-      </table>
-      <p id="listEmpty" class="empty-note">Your list is empty. Add a receipt above.</p>
+    <div class="actions">
+      <button id="saveBtn" disabled>Save as CSV</button>
+      <button id="clearBtn" class="secondary" disabled>Clear list</button>
     </div>
-    <p id="storageNote" class="warning" hidden>
-      This browser could not keep your list for next time. Save a CSV before you close the page.
-    </p>
-    <button id="saveBtn" type="button">Save as CSV</button>
-    <button id="clearBtn" type="button" class="secondary">Clear list</button>
-  </section>
-</main>
+  </main>
 
-  <!-- Free tool that reads words from pictures -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script>
-    // ===PARSER_START===
-    // --- Money -----------------------------------------------------------
-    // Signs we accept: $ € £ ¥ ₱ ₩ ₹ and codes like USD, PHP, EUR, GBP, JPY
-    const SIGN = "(?:[$€£¥₱₩₹]|USD|PHP|EUR|GBP|JPY|CNY|KRW|INR|SGD|AUD|CAD)";
-    const NUM = "\\d[\\d.,]*";
+    const COLUMNS = ['Store', 'Date', 'Item', 'Quantity', 'Price', 'Tax', 'Total'];
+    const STORAGE_KEY = 'receiptList';
 
-    // A price at the END of a line. Three shapes:
-    //   1) sign first:   $5.00   ₱120   ¥1,200   PHP 45.50
-    //   2) sign last:    5.00€   12.50 USD
-    //   3) no sign, but must have cents:  3.50
-    const PRICE_AT_END = new RegExp(
-      "^(.*?)[\\s.:]*(" +
-        "-?" + SIGN + "\\s?-?" + NUM + "|" +
-        "-?" + NUM + "\\s?" + SIGN + "|" +
-        "-?\\d+[.,]\\d{1,2}" +
-      // Many receipts put one tax letter after the price, like "2.88 N" or "3.84 .N"
-      ")(?:\\s*\\.?\\s*[A-Za-z0])?\\s*$",
-      "i"
-    );
+    const photo = document.getElementById('photo');
+    const drop = document.getElementById('drop');
+    const preview = document.getElementById('preview');
+    const statusText = document.getElementById('status');
+    const review = document.getElementById('review');
+    const result = document.getElementById('result');
+    const addBtn = document.getElementById('addBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const tableBody = document.querySelector('#table tbody');
+    const emptyText = document.getElementById('empty');
 
-    // A small price left inside an item name (like the price of one piece)
-    const UNIT_PRICE_AT_END = new RegExp(
-      "\\s+@?\\s*(?:" + SIGN + "\\s?" + NUM + "|\\d+[.,]\\d{1,2}(?:\\s?" + SIGN + ")?)$",
-      "i"
-    );
-
-    // --- Date ------------------------------------------------------------
-    const MONTHS = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec";
-    const DATE_PATTERNS = [
-      /\b\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}\b/,
-      /\b\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}\b/,
-      new RegExp("\\b\\d{1,2}\\s+(?:" + MONTHS + ")[a-z]*\\.?,?\\s+\\d{2,4}\\b", "i"),
-      new RegExp("\\b(?:" + MONTHS + ")[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{2,4}\\b", "i")
-    ];
-
-    function findDate(text) {
-      for (const pattern of DATE_PATTERNS) {
-        const match = text.match(pattern);
-        if (match) return match[0];
-      }
-      return "";
-    }
-
-    // --- Store name ------------------------------------------------------
-    // The store name is usually the first line with real words in it.
-    const SKIP_STORE = /^(receipt|sales receipt|official receipt|invoice|tax invoice|welcome|customer copy|thank you.*)$/i;
-
-    // Lines near the top that are not the store name: slogans, phone numbers,
-    // manager names, street addresses, and so on.
-    const NOT_STORE = /(save money|live better|\bmanager\b|\bmgr\b|\bcashier\b|\btel\b|\bphone\b|\bwww\b|\.com\b|\bst#|\bstore\s*#|\bTC#)/i;
-
-    // Store logos are pictures, so the reader often garbles them.
-    // For a few well-known stores we fix the name (it also catches "almart" and so on).
-    const KNOWN_STORES = [
-      [/\bw?al-?mart\b/i, "Walmart"],
-      [/\btarget\b/i, "Target"],
-      [/\bcostco\b/i, "Costco"],
-      [/\bwalgreens\b/i, "Walgreens"],
-      [/\bkroger\b/i, "Kroger"],
-      [/\bcvs\b/i, "CVS"],
-      [/\baldi\b/i, "Aldi"],
-      [/\bikea\b/i, "IKEA"],
-      [/\bstarbucks\b/i, "Starbucks"],
-      [/\bmcdonald'?s\b/i, "McDonald's"],
-      [/\b7-?eleven\b/i, "7-Eleven"]
-    ];
-
-    function findStore(lines, date) {
-      // First, look for a well-known store in the top lines
-      const top = Math.min(lines.length, 8);
-      for (let i = 0; i < top; i++) {
-        for (const [pattern, name] of KNOWN_STORES) {
-          if (pattern.test(lines[i])) return { name: name, index: i };
-        }
-      }
-
-      // Otherwise, use the first line that looks like a name
-      for (let i = 0; i < Math.min(lines.length, 10); i++) {
-        const text = lines[i];
-        if (!/[A-Za-z]{3,}/.test(text)) continue;   // needs a real word
-        if (/^\d/.test(text)) continue;             // starts with a number: street address
-        if (/\b\d{5}\b/.test(text)) continue;       // has a zip code
-        if (/\(\d{3}\)|\d{3}[-.\s]\d{4}/.test(text)) continue; // phone number
-        if (SKIP_STORE.test(text) || NOT_STORE.test(text)) continue;
-        if (date && text.includes(date)) continue;
-        const name = text.replace(/[*#=_~\-]{2,}/g, "").trim();
-        return { name: name, index: i };
-      }
-      return { name: "", index: -1 };
-    }
-
-    // --- Quantity --------------------------------------------------------
-    // Understands: "2 x Coffee", "2 Coffee", "Coffee x2", "Coffee 2 @ 3.50"
-    function splitQuantity(label) {
-      let name = label;
-      let quantity = "1";
-      let m;
-
-      if ((m = name.match(/^(.*?)\s+(\d{1,3})\s*[xX×@]\s*\S+$/))) {
-        name = m[1]; quantity = m[2];
-      } else if ((m = name.match(/^(\d{1,3})\s*[xX×]\s*(.+)$/))) {
-        quantity = m[1]; name = m[2];
-      } else if ((m = name.match(/^(\d{1,3})\s+(?!(?:CT|PK|PC|PCS|OZ|LB|LBS|KG|ML|GAL|PACK|COUNT)\b)([A-Za-z].*)$/i))) {
-        // (A number before a size word, like "12 CT", is a pack size, not a quantity)
-        quantity = m[1]; name = m[2];
-      } else if ((m = name.match(/^(.+?)\s*[xX×]\s*(\d{1,3})$/))) {
-        name = m[1]; quantity = m[2];
-      }
-
-      name = name.replace(UNIT_PRICE_AT_END, "").replace(/[\s.:\-]+$/, "").trim();
-      return { name: name, quantity: quantity };
-    }
-
-    // Words that mean "tax" on receipts from different countries
-    const TAX_WORDS = /\b(tax|vat|gst|hst|pst|tva|iva|igv|mwst|ust|sales\s*tax)\b/i;
-
-    // --- Lines we do not treat as items ----------------------------------
-    const SKIP_LINE = /\b(change|cash|card|visa|master\s*card|mastercard|debit|credit|tender(?:ed)?|payment|tip|rounding|points|tel|phone|fax|cashier|invoice|receipt)\b/i;
-
-    // --- The main job: turn receipt text into rows -----------------------
-    function parseReceipt(text) {
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l !== "");
-      if (lines.length === 0) return [];
-
-      const date = findDate(text);
-      const storeInfo = findStore(lines, date);
-      let tax = "";
-      let total = "";
-      let grandTotal = "";
-      const items = [];
-
-      lines.forEach((line, index) => {
-        if (index <= storeInfo.index) return;
-        if (date && line.includes(date)) return;
-
-        const match = line.match(PRICE_AT_END);
-        if (!match) return;
-
-        let label = match[1].replace(/[\s.:\-]+$/, "");
-        const price = match[2].trim();
-
-        // Remove the long product code (and the small letter after it), like "007874237003 F"
-        if (/\b\d{6,}\b/.test(label)) {
-          label = label.replace(/\b\d{6,}\b(\s+[A-Za-z0]\b)?/g, "").replace(/\s{2,}/g, " ").replace(/[\s.:\-]+$/, "").trim();
-        }
-
-        if (/sub\s*-?\s*total/i.test(line)) return;
-        if (/total\s*(saving|discount|qty|quantity|items?)/i.test(line)) return;
-        if (TAX_WORDS.test(line) && /total/i.test(line) && !/grand\s*total/i.test(line)) {
-          if (!tax) tax = price;
-          return;
-        }
-        if (/\b(grand\s*total|amount\s*due|balance\s*due)\b/i.test(line)) {
-          grandTotal = price;
-          return;
-        }
-        if (/\btotal\b/i.test(line)) {
-          total = price;
-          return;
-        }
-        if (TAX_WORDS.test(line)) {
-          if (!tax) tax = price;
-          return;
-        }
-        if (SKIP_LINE.test(line)) return;
-        if (label === "") return;
-
-        const parts = splitQuantity(label);
-        if (parts.name === "") return;
-        items.push({ item: parts.name, quantity: parts.quantity, price: price });
-      });
-
-      const store = storeInfo.name;
-      const finalTotal = grandTotal || total;
-
-      if (items.length === 0) {
-        if (store || date || tax || finalTotal) {
-          return [{ store: store, date: date, item: "", quantity: "", price: "", tax: tax, total: finalTotal }];
-        }
-        return [];
-      }
-
-      return items.map(it => ({
-        store: store,
-        date: date,
-        item: it.item,
-        quantity: it.quantity,
-        price: it.price,
-        tax: tax,
-        total: finalTotal
-      }));
-    }
-    // ===PARSER_END===
-
-    // --- Page parts ------------------------------------------------------
-    const photoInput = document.getElementById("photoInput");
-    const chooseBtn = document.getElementById("chooseBtn");
-    const dropZone = document.getElementById("dropZone");
-    const statusText = document.getElementById("status");
-    const textBox = document.getElementById("textBox");
-    const previewTable = document.getElementById("previewTable");
-    const previewBody = document.getElementById("previewBody");
-    const previewEmpty = document.getElementById("previewEmpty");
-    const addBtn = document.getElementById("addBtn");
-    const listTable = document.getElementById("listTable");
-    const listBody = document.getElementById("listBody");
-    const listEmpty = document.getElementById("listEmpty");
-    const countText = document.getElementById("countText");
-    const storageNote = document.getElementById("storageNote");
-    const saveBtn = document.getElementById("saveBtn");
-    const clearBtn = document.getElementById("clearBtn");
-
-    const COLUMNS = ["store", "date", "item", "quantity", "price", "tax", "total"];
-    const HEADERS = ["Store", "Date", "Item", "Quantity", "Price", "Tax", "Total"];
-    const NUMBER_COLUMNS = ["quantity", "price", "tax", "total"];
-
-    // --- Keeping the list in the browser ---------------------------------
-    const STORAGE_KEY = "receiptToCsvList";
-    let myList = loadList();
+    // ---------- The running list (kept in this browser) ----------
+    let list = [];
 
     function loadList() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const data = raw ? JSON.parse(raw) : [];
-        return Array.isArray(data) ? data : [];
-      } catch (error) {
-        return [];
-      }
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (Array.isArray(saved)) list = saved;
+      } catch (e) { /* storage not available: start empty */ }
     }
 
     function saveList() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(myList));
-        storageNote.hidden = true;
-      } catch (error) {
-        storageNote.hidden = false;
-      }
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch (e) {}
     }
 
-    // --- Drawing the tables ----------------------------------------------
-    function makeRow(row, withDelete) {
-      const tr = document.createElement("tr");
-      COLUMNS.forEach(col => {
-        const td = document.createElement("td");
-        td.textContent = row[col] || "";
-        if (NUMBER_COLUMNS.includes(col)) td.className = "num";
-        tr.appendChild(td);
-      });
-      if (withDelete) {
-        const td = document.createElement("td");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "row-delete";
-        button.textContent = "Delete";
-        button.dataset.id = row.id;
-        button.setAttribute("aria-label", "Delete this row");
-        td.appendChild(button);
-        tr.appendChild(td);
-      }
-      return tr;
-    }
-
-    function updatePreview() {
-      const rows = parseReceipt(textBox.value);
-      previewBody.innerHTML = "";
-      rows.forEach(row => previewBody.appendChild(makeRow(row, false)));
-      const hasRows = rows.length > 0;
-      previewTable.hidden = !hasRows;
-      previewEmpty.hidden = hasRows;
-      addBtn.disabled = !hasRows;
-    }
-
-    function renderList() {
-      listBody.innerHTML = "";
-      myList.forEach(row => listBody.appendChild(makeRow(row, true)));
-      const count = myList.length;
-      listTable.hidden = count === 0;
-      listEmpty.hidden = count !== 0;
-      countText.textContent = count === 0 ? "" : "(" + count + (count === 1 ? " row)" : " rows)");
-    }
-
-    // --- Buttons ---------------------------------------------------------
-    textBox.addEventListener("input", updatePreview);
-
-    // Add this receipt to the list
-    addBtn.addEventListener("click", () => {
-      const rows = parseReceipt(textBox.value);
-      if (rows.length === 0) return;
-
-      rows.forEach(row => {
-        row.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-        myList.push(row);
-      });
-      saveList();
-      renderList();
-
-      textBox.value = "";
-      updatePreview();
-      statusText.textContent = "Added " + rows.length + (rows.length === 1 ? " row" : " rows") + " to your list.";
-    });
-
-    // Delete just one row
-    listBody.addEventListener("click", (event) => {
-      const button = event.target.closest("button.row-delete");
-      if (!button) return;
-      myList = myList.filter(row => row.id !== button.dataset.id);
-      saveList();
-      renderList();
-    });
-
-    // Clear the whole list
-    clearBtn.addEventListener("click", () => {
-      if (myList.length === 0) return;
-      if (confirm("Remove every row from your list? This cannot be undone.")) {
-        myList = [];
-        saveList();
-        renderList();
-        statusText.textContent = "Your list is empty now.";
-      }
-    });
-
-    // --- Get the photo ready for reading ---------------------------------
-    // Small photos are enlarged, then turned gray with more contrast.
-    // This makes the words much easier for Tesseract to read.
-    async function preparePhoto(file) {
-      let bitmap;
-      try {
-        bitmap = await createImageBitmap(file);
-      } catch (error) {
-        return file; // if we cannot prepare it, use the photo as it is
-      }
-
-      // Aim for about 1600 pixels wide: enlarge small photos (up to 4 times),
-      // and shrink very large ones so reading does not take forever.
-      let scale = 1600 / bitmap.width;
-      scale = Math.max(1, Math.min(4, scale));
-      if (bitmap.width > 2400) scale = 2400 / bitmap.width;
-
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(bitmap.width * scale);
-      canvas.height = Math.round(bitmap.height * scale);
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.imageSmoothingQuality = "high";
-      ctx.fillStyle = "#ffffff"; // so see-through pictures do not turn black
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-      // Gray, then stretch the contrast from the darkest to the lightest spots
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const px = img.data;
-      const histogram = new Array(256).fill(0);
-      for (let i = 0; i < px.length; i += 4) {
-        const gray = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
-        px[i] = px[i + 1] = px[i + 2] = gray;
-        histogram[gray]++;
-      }
-      const total = px.length / 4;
-      let low = 0, high = 255, seen = 0;
-      for (let v = 0; v < 256; v++) { seen += histogram[v]; if (seen >= total * 0.01) { low = v; break; } }
-      seen = 0;
-      for (let v = 255; v >= 0; v--) { seen += histogram[v]; if (seen >= total * 0.01) { high = v; break; } }
-      if (high - low > 30) {
-        const range = high - low;
-        for (let i = 0; i < px.length; i += 4) {
-          const stretched = Math.max(0, Math.min(255, Math.round((px[i] - low) * 255 / range)));
-          px[i] = px[i + 1] = px[i + 2] = stretched;
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-      return canvas;
-    }
-
-    // --- Read a photo (the same steps for all three ways) ----------------
-    async function readPhoto(file) {
-      if (!file) return;
-
-      if (!file.type.startsWith("image/")) {
-        statusText.textContent = "That is not a picture. Please use a photo (JPG, PNG, and so on).";
-        return;
-      }
-
-      if (typeof Tesseract === "undefined") {
-        statusText.textContent = "The reading tool did not load. Check your internet and refresh the page.";
-        return;
-      }
-
-      statusText.textContent = "Starting... please wait.";
-      textBox.value = "";
-      updatePreview();
-
-      let worker = null;
-      try {
-        statusText.textContent = "Getting the photo ready...";
-        const picture = await preparePhoto(file);
-
-        worker = await Tesseract.createWorker("eng", 1, {
-          logger: (info) => {
-            if (info.status === "recognizing text") {
-              statusText.textContent = "Reading the photo... " + Math.round(info.progress * 100) + "%";
-            }
-          }
+    function drawTable() {
+      tableBody.innerHTML = '';
+      list.forEach((row, index) => {
+        const tr = document.createElement('tr');
+        row.forEach(cell => {
+          const td = document.createElement('td');
+          td.textContent = cell;
+          tr.appendChild(td);
         });
-        // Mode 6 treats the receipt as one block of lines, which suits receipts
-        await worker.setParameters({ tessedit_pageseg_mode: "6" });
+        const td = document.createElement('td');
+        const del = document.createElement('button');
+        del.textContent = 'Delete';
+        del.className = 'small';
+        del.addEventListener('click', () => {
+          list.splice(index, 1);
+          saveList();
+          drawTable();
+        });
+        td.appendChild(del);
+        tr.appendChild(td);
+        tableBody.appendChild(tr);
+      });
+      emptyText.hidden = list.length > 0;
+      saveBtn.disabled = list.length === 0;
+      clearBtn.disabled = list.length === 0;
+    }
 
-        const result = await worker.recognize(picture);
-        textBox.value = result.data.text;
-        updatePreview();
-        statusText.textContent = "Done! Check the table, fix the text if needed, then press Add to My List.";
-      } catch (error) {
-        statusText.textContent = "Sorry, could not read the photo. Try a clearer one.";
-      } finally {
-        if (worker) {
-          try { await worker.terminate(); } catch (error) { /* ignore */ }
+    // ---------- Reading the receipt text ----------
+    const SIGN = '[$€£¥₱]|PHP|USD|EUR|GBP|JPY';
+    const priceAtEnd = new RegExp('^(.*?)\\s*((?:' + SIGN + ')?)\\s*(-?\\d+[.,]\\d{2}|\\d+)\\s*[A-Za-z]?$', 'i');
+    const dateFinder = /\b(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}|\d{4}[\/.\-]\d{1,2}[\/.\-]\d{1,2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{2,4})\b/i;
+    const skipWords = /\b(sub\s*total|total|tax|vat|change|cash|card|visa|master|debit|credit|balance|tender|amount due|thank|savings)\b/i;
+
+    function parseReceipt(text) {
+      const lines = text.split('\n').map(l => l.trim()).filter(l => l !== '');
+      let store = '', date = '', tax = '', total = '';
+
+      // Store: first line that has at least 3 letters
+      for (const line of lines) {
+        if ((line.match(/[A-Za-z]/g) || []).length >= 3) { store = line; break; }
+      }
+
+      const items = [];
+      for (const line of lines) {
+        if (!date) {
+          const d = line.match(dateFinder);
+          if (d) { date = d[1]; }
         }
+
+        const m = line.match(priceAtEnd);
+        const amount = m ? (m[2] ? m[2].toUpperCase() : '') + m[3].replace(',', '.') : '';
+
+        if (/\bsub\s*total\b/i.test(line)) continue;
+        if (/\btotal\b/i.test(line) && m) { total = amount; continue; }
+        if (/\b(tax|vat)\b/i.test(line) && m) { tax = amount; continue; }
+        if (line === store) continue;
+        if (dateFinder.test(line) && !m) continue;
+        if (skipWords.test(line)) continue;
+
+        if (m && m[1].trim() !== '') {
+          let name = m[1].replace(/[\s.\-_]+$/, '').trim();
+          let qty = '1';
+          const q = name.match(/^(\d+)\s*(?:x|@)?\s+(.*)$/i);
+          if (q) { qty = q[1]; name = q[2]; }
+          items.push([name, qty, amount]);
+        } else {
+          // Not sure what this line is: keep it anyway so nothing is lost
+          items.push([line, '1', '']);
+        }
+      }
+
+      if (items.length === 0) items.push(['', '', '']);
+      return items.map(([item, qty, price]) => [store, date, item, qty, price, tax, total]);
+    }
+
+    // ---------- Reading the picture ----------
+    async function readImage(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        statusText.textContent = 'That is not an image. Please try a photo.';
+        return;
+      }
+      preview.src = URL.createObjectURL(file);
+      preview.hidden = false;
+      review.hidden = true;
+      statusText.textContent = 'Reading the receipt... please wait.';
+
+      try {
+        const { data } = await Tesseract.recognize(file, 'eng');
+        result.value = data.text.trim();
+        review.hidden = false;
+        statusText.textContent = result.value
+          ? 'Done reading. Fix any mistakes, then press Add to list.'
+          : 'No words found. Try a clearer photo.';
+      } catch (err) {
+        statusText.textContent = 'Sorry, something went wrong. Try another photo.';
       }
     }
 
-    // Way 1: choose a photo with the button
-    chooseBtn.addEventListener("click", () => photoInput.click());
-    photoInput.addEventListener("change", () => {
-      readPhoto(photoInput.files[0]);
-      photoInput.value = ""; // so you can pick the same photo again
+    // Choose a file
+    photo.addEventListener('change', () => {
+      readImage(photo.files[0]);
+      photo.value = '';
     });
 
-    // Way 2: drag and drop a photo onto the drop area
-    // If a photo is dropped outside the area, the browser would open it
-    // and leave the page. So we stop that, and ask you to use the box.
-    window.addEventListener("dragover", (event) => event.preventDefault());
-    window.addEventListener("drop", (event) => {
-      event.preventDefault();
-      if (!dropZone.contains(event.target)) {
-        statusText.textContent = "Please drop the photo inside the dashed box.";
-      }
-    });
-
-    let dragDepth = 0;
-    dropZone.addEventListener("dragenter", (event) => {
-      event.preventDefault();
-      dragDepth++;
-      dropZone.classList.add("active");
-    });
-    dropZone.addEventListener("dragleave", () => {
-      dragDepth = Math.max(0, dragDepth - 1);
-      if (dragDepth === 0) dropZone.classList.remove("active");
-    });
-    dropZone.addEventListener("drop", (event) => {
-      dragDepth = 0;
-      dropZone.classList.remove("active");
-      const files = event.dataTransfer && event.dataTransfer.files;
-      if (files && files.length > 0) readPhoto(files[0]);
-    });
-
-    // Way 3: paste a photo with Ctrl+V (Cmd+V on a Mac)
-    document.addEventListener("paste", (event) => {
-      const items = (event.clipboardData && event.clipboardData.items) || [];
+    // Paste with Ctrl+V
+    document.addEventListener('paste', e => {
+      const items = (e.clipboardData && e.clipboardData.items) || [];
       for (const item of items) {
-        if (item.kind === "file" && item.type.startsWith("image/")) {
-          event.preventDefault();
-          readPhoto(item.getAsFile());
+        if (item.type.startsWith('image/')) {
+          readImage(item.getAsFile());
+          e.preventDefault();
           return;
         }
       }
-      // If it is only text, do nothing, so normal pasting into the box still works
     });
 
-    // --- Save the whole list as CSV --------------------------------------
-    // Every value goes in quotes, and quote marks inside a value are doubled.
-    // If Store or Item starts with = + - @ , Excel may treat it as a formula,
-    // so we put a ' in front to keep it as plain text.
-    function csvCell(value, guardFormula) {
-      let text = String(value || "");
-      if (guardFormula && /^[=+\-@]/.test(text)) {
-        text = "'" + text;
+    // Drag and drop
+    ['dragenter', 'dragover'].forEach(name =>
+      drop.addEventListener(name, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(name =>
+      drop.addEventListener(name, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => readImage(e.dataTransfer.files[0]));
+
+    // ---------- Buttons ----------
+    addBtn.addEventListener('click', () => {
+      if (result.value.trim() === '') return;
+      list = list.concat(parseReceipt(result.value));
+      saveList();
+      drawTable();
+      review.hidden = true;
+      statusText.textContent = 'Added to your list. You can add another receipt.';
+    });
+
+    clearBtn.addEventListener('click', () => {
+      if (confirm('Clear the whole list?')) {
+        list = [];
+        saveList();
+        drawTable();
       }
-      return '"' + text.replace(/"/g, '""') + '"';
-    }
+    });
 
-    saveBtn.addEventListener("click", () => {
-      if (myList.length === 0) {
-        alert("Your list is empty. Add a receipt first.");
-        return;
-      }
-
-      const lines = [HEADERS.map(h => csvCell(h, false)).join(",")];
-      myList.forEach(row => {
-        lines.push(COLUMNS.map(col => csvCell(row[col], col === "store" || col === "item")).join(","));
-      });
-
-      // ﻿ at the start tells Excel the file is UTF-8,
-      // so signs like € £ ¥ ₱ show correctly.
-      // \r\n is the line break Excel likes best.
-      const csv = "﻿" + lines.join("\r\n") + "\r\n";
-
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const link = document.createElement("a");
+    saveBtn.addEventListener('click', () => {
+      const lines = [COLUMNS].concat(list).map(row =>
+        row.map(cell => '"' + String(cell).replace(/"/g, '""') + '"').join(','));
+      // The \uFEFF at the start helps Excel show symbols like € and £ correctly
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = "receipts.csv";
-      document.body.appendChild(link);
+      link.download = 'receipts.csv';
       link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
     });
 
-    // --- Start ------------------------------------------------------------
-    updatePreview();
-    renderList();
+    loadList();
+    drawTable();
   </script>
 </body>
 </html>
